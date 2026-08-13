@@ -1,0 +1,1507 @@
+
+
+Index · HTML
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trace — Supplier Query Log</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#1A2421; --ink-soft:#4A554F;
+    --paper:#FAFAF7; --panel:#FFFFFF;
+    --line:#DDE3DA; --line-soft:#EDF0EA;
+    --amber:#B4780F; --amber-bg:#FBEFD9;
+    --green:#2E6E4E; --green-bg:#E4F1E8;
+    --red:#B14A3B; --red-bg:#FBE7E2;
+    --blue:#1D6FA5; --blue-bg:#E3EFF6;
+    --stamp:#C1440E; --stamp-dark:#9A3609;
+    --radius:3px;
+    --ease: cubic-bezier(.4,0,.2,1);
+    --ease-out: cubic-bezier(.16,1,.3,1);
+    --ease-spring: cubic-bezier(.34,1.56,.64,1);
+    --dur-fast:150ms; --dur-med:280ms; --dur-slow:450ms;
+    --shadow-sm:0 1px 2px rgba(26,36,33,0.06);
+    --shadow-md:0 8px 24px -8px rgba(26,36,33,0.16);
+    --shadow-lg:0 24px 60px -16px rgba(26,36,33,0.28);
+  }
+  html[data-theme="dark"]{
+    --ink:#EAEFE9; --ink-soft:#9BAA9E;
+    --paper:#14201A; --panel:#1B2921;
+    --line:#2B3A32; --line-soft:#22302A;
+    --amber-bg:#3A2E12; --green-bg:#16311F; --red-bg:#3A1E17; --blue-bg:#122A38;
+  }
+  @media (prefers-reduced-motion: reduce){
+    *{animation-duration:0.01ms !important;animation-iteration-count:1 !important;transition-duration:0.01ms !important;}
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:'Inter',sans-serif;-webkit-font-smoothing:antialiased;position:relative;min-height:100vh;overflow-x:hidden;transition:background var(--dur-med) var(--ease), color var(--dur-med) var(--ease);}
+  .mono{font-family:'IBM Plex Mono',monospace;}
+  .display{font-family:'Space Grotesk',sans-serif;}
+  a{color:inherit;} button{font-family:inherit;cursor:pointer;}
+  :focus-visible{outline:2px solid var(--stamp);outline-offset:2px;}
+ 
+  body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+    mix-blend-mode:multiply;}
+ 
+  /* ---------- Ambient background: time-of-day mesh + health tint + vignette ---------- */
+  #ambient-mesh{position:fixed;inset:0;z-index:0;pointer-events:none;
+    background:radial-gradient(ellipse 80% 60% at 15% 0%, var(--tod-a, rgba(46,110,78,0.05)), transparent 60%),
+               radial-gradient(ellipse 70% 50% at 100% 100%, var(--tod-b, rgba(193,68,14,0.045)), transparent 60%);
+    transition:background 4s var(--ease);}
+  #health-tint{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:0;transition:opacity 1.2s var(--ease), background 1.2s var(--ease);}
+  #vignette{position:fixed;inset:0;z-index:0;pointer-events:none;
+    background:radial-gradient(ellipse 90% 85% at 50% 45%, transparent 55%, rgba(20,30,25,0.06) 100%);}
+  #float-shapes{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;}
+  .float-shape{position:absolute;opacity:0.05;filter:blur(1px);animation:drift linear infinite;}
+  html[data-theme="dark"] .float-shape{opacity:0.06;}
+  @keyframes drift{
+    0%{transform:translate(0,0) rotate(0deg);}
+    50%{transform:translate(24px,-30px) rotate(180deg);}
+    100%{transform:translate(0,0) rotate(360deg);}
+  }
+  @media (max-width:640px){ #float-shapes, #vignette{display:none;} }
+ 
+  .ripple{position:fixed;z-index:5;border-radius:50%;pointer-events:none;
+    background:radial-gradient(circle, rgba(193,68,14,0.28), transparent 70%);
+    transform:translate(-50%,-50%) scale(0);animation:ripple-out 900ms var(--ease-out) forwards;}
+  @keyframes ripple-out{to{transform:translate(-50%,-50%) scale(6);opacity:0;}}
+ 
+  #offline-banner{position:fixed;top:0;left:0;right:0;z-index:400;background:var(--ink);color:#fff;text-align:center;
+    font-family:'IBM Plex Mono',monospace;font-size:11.5px;padding:7px;transform:translateY(-100%);transition:transform var(--dur-med) var(--ease-out);}
+  #offline-banner.show{transform:translateY(0);}
+ 
+  @media print{
+    .rail,.global-bar,#bulk-bar,#toast-container,#stamp-overlay,#ambient-mesh,#health-tint,#vignette,#float-shapes,.btn,.toolbar,.chip-row,#offline-banner{display:none !important;}
+    .main{padding:0;background:none;} body{background:#fff;}
+    .query-card,.card,.table-wrap{box-shadow:none;border:1px solid #999;}
+  }
+ 
+  /* ================= LOGIN ================= */
+  #login-screen{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(ellipse 60% 50% at 20% 15%, rgba(46,110,78,0.14), transparent 60%),
+               radial-gradient(ellipse 55% 45% at 85% 85%, rgba(193,68,14,0.12), transparent 60%), var(--ink);
+    transition:opacity var(--dur-slow) var(--ease), visibility var(--dur-slow);}
+  #login-screen::before{content:"";position:absolute;inset:0;
+    background-image:linear-gradient(rgba(234,239,233,0.045) 1px, transparent 1px),linear-gradient(90deg, rgba(234,239,233,0.045) 1px, transparent 1px);
+    background-size:34px 34px;mask-image:radial-gradient(ellipse 70% 70% at 50% 40%, black 30%, transparent 75%);}
+  #login-screen.hidden{opacity:0;visibility:hidden;pointer-events:none;}
+  .login-card{position:relative;width:380px;max-width:90vw;background:var(--panel);border-radius:4px;box-shadow:var(--shadow-lg);padding:34px 32px 28px;animation:login-in var(--dur-slow) var(--ease-out);}
+  @keyframes login-in{from{opacity:0;transform:translateY(18px) scale(.97);}to{opacity:1;transform:none;}}
+  .login-mark{width:42px;height:42px;border:1.5px solid var(--ink);border-radius:2px;display:flex;align-items:center;justify-content:center;font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:15px;margin-bottom:16px;}
+  .login-title{font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:22px;margin:0 0 4px;}
+  .login-sub{font-size:13px;color:var(--ink-soft);margin:0 0 24px;}
+  .login-field{margin-bottom:14px;}
+  .login-field label{display:block;font-size:11.5px;font-weight:600;margin-bottom:6px;}
+  .login-field input{width:100%;border:1px solid var(--line);border-radius:2px;padding:10px 11px;font-size:13.5px;background:#fff;color:#1A2421;}
+  .login-field input:focus{border-color:var(--stamp);box-shadow:0 0 0 3px var(--amber-bg);outline:none;}
+  .login-actions{display:flex;flex-direction:column;gap:8px;margin-top:20px;}
+  .login-demo-hint{margin-top:16px;font-size:11px;color:var(--ink-soft);font-family:'IBM Plex Mono',monospace;border-top:1px dashed var(--line);padding-top:12px;line-height:1.6;}
+  .login-error{font-size:11.5px;color:var(--red);margin-top:-6px;margin-bottom:10px;display:none;}
+  .login-error.show{display:block;}
+  .btn-block{width:100%;justify-content:center;}
+ 
+  /* ================= APP SHELL ================= */
+  .app{display:flex;min-height:100vh;position:relative;z-index:1;opacity:0;}
+  .app.revealed{animation:app-in var(--dur-slow) var(--ease-out) forwards;}
+  @keyframes app-in{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
+ 
+  .rail{width:220px;flex-shrink:0;background:var(--ink);color:#EAEFE9;padding:24px 18px;display:flex;flex-direction:column;gap:24px;position:relative;
+    background-image:repeating-linear-gradient(135deg, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 1px, transparent 1px, transparent 10px);}
+  html[data-theme="dark"] .rail{background:#0D1512;}
+  .rail-brand{display:flex;align-items:center;gap:10px;}
+  .rail-brand .mark{width:26px;height:26px;border:1.5px solid #EAEFE9;border-radius:2px;display:flex;align-items:center;justify-content:center;font-family:'IBM Plex Mono',monospace;font-size:12px;}
+  .rail-brand .name{font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:16px;}
+  .rail-brand .sub{font-family:'IBM Plex Mono',monospace;font-size:10px;color:#9BAA9E;text-transform:uppercase;margin-top:2px;}
+ 
+  .rail-nav{position:relative;display:flex;flex-direction:column;gap:2px;}
+  .rail-nav-indicator{position:absolute;left:0;width:100%;height:34px;background:#242F2A;border-left:2px solid var(--stamp);border-radius:2px;transition:transform var(--dur-med) var(--ease-spring);z-index:0;}
+  .rail-nav button{all:unset;position:relative;z-index:1;display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:2px;height:34px;font-size:13px;color:#C7D0C9;transition:color var(--dur-fast) var(--ease);}
+  .rail-nav button .num{font-family:'IBM Plex Mono',monospace;font-size:11px;color:#748078;}
+  .rail-nav button.active{color:#fff;}
+  .rail-nav button.active .num{color:var(--stamp);}
+  .rail-nav button:hover:not(.active){color:#fff;}
+  .rail-nav button .kbd{margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:9px;color:#5C6960;border:1px solid #3A463E;border-radius:2px;padding:1px 4px;}
+ 
+  .rail-alert-box{background:#242F2A;border:1px dashed #3A463E;border-radius:2px;padding:10px 11px;font-size:11px;line-height:1.55;color:#C7D0C9;}
+  .rail-alert-box b{color:#fff;display:block;font-family:'IBM Plex Mono',monospace;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;}
+ 
+  .rail-foot{margin-top:auto;font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:#66756A;line-height:1.6;border-top:1px solid #2B362F;padding-top:14px;}
+  .rail-foot .logout{all:unset;cursor:pointer;color:#9BAA9E;display:block;margin-top:8px;font-size:10.5px;text-decoration:underline;text-underline-offset:2px;}
+  .rail-foot .logout:hover{color:#fff;}
+ 
+  .main{flex:1;padding:36px 44px 80px;max-width:1240px;
+    background-image:radial-gradient(circle, rgba(26,36,33,0.05) 1px, transparent 1px);
+    background-size:22px 22px;background-position:-6px -6px;}
+  html[data-theme="dark"] .main{background-image:radial-gradient(circle, rgba(234,239,233,0.04) 1px, transparent 1px);}
+  body.focus-mode .rail-foot, body.focus-mode .rail-alert-box{display:none;}
+ 
+  .screen{display:none;opacity:0;transform:translateY(10px);}
+  .screen.active{display:block;animation:screen-in var(--dur-med) var(--ease-out) forwards;}
+  @keyframes screen-in{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:none;}}
+ 
+  .page-head{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:26px;flex-wrap:wrap;gap:14px;}
+  .eyebrow{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--ink-soft);margin:0 0 6px;}
+  .page-title{font-family:'Space Grotesk',sans-serif;font-size:26px;font-weight:600;margin:0;}
+  .page-desc{color:var(--ink-soft);font-size:13.5px;margin-top:6px;max-width:540px;}
+ 
+  /* ---------- Global utility bar ---------- */
+  .global-bar{position:fixed;top:16px;right:24px;z-index:60;display:flex;gap:8px;align-items:center;}
+  .icon-btn{position:relative;width:34px;height:34px;border-radius:50%;background:var(--panel);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:var(--shadow-sm);transition:transform var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);}
+  .icon-btn:hover{transform:translateY(-1px);border-color:var(--ink);}
+  .icon-btn .badge{position:absolute;top:-4px;right:-4px;background:var(--stamp);color:#fff;font-size:9px;font-weight:700;border-radius:20px;min-width:15px;height:15px;display:flex;align-items:center;justify-content:center;padding:0 3px;font-family:'IBM Plex Mono',monospace;}
+  .dropdown-panel{position:absolute;top:42px;right:0;width:300px;background:var(--panel);backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:4px;box-shadow:var(--shadow-lg);padding:6px;display:none;max-height:360px;overflow-y:auto;transform-origin:top right;}
+  .dropdown-panel.open{display:block;animation:dropdown-in var(--dur-fast) var(--ease-spring);}
+  @keyframes dropdown-in{from{opacity:0;transform:scale(.94) translateY(-4px);}to{opacity:1;transform:none;}}
+  .dropdown-head{font-family:'IBM Plex Mono',monospace;font-size:10.5px;text-transform:uppercase;letter-spacing:0.6px;color:var(--ink-soft);padding:8px 8px 6px;}
+  .notif-item{padding:9px 8px;border-radius:2px;font-size:12.5px;display:flex;gap:8px;align-items:flex-start;border-bottom:1px solid var(--line-soft);}
+  .notif-item:last-child{border-bottom:none;}
+  .notif-dot{width:6px;height:6px;border-radius:50%;background:var(--amber);margin-top:5px;flex-shrink:0;}
+  .notif-dot.blue{background:var(--blue);} .notif-dot.red{background:var(--red);}
+  .notif-time{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink-soft);margin-top:2px;}
+ 
+  /* ---------- Buttons ---------- */
+  .btn{border:none;border-radius:2px;padding:10px 16px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:7px;transition:background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);}
+  .btn-primary{background:var(--stamp);color:#fff;}
+  .btn-primary:hover{background:var(--stamp-dark);box-shadow:0 4px 14px -4px rgba(193,68,14,0.5);transform:translateY(-1px);}
+  .btn-primary:active{transform:translateY(0) scale(.98);}
+  .btn-ghost{background:transparent;color:var(--ink);border:1px solid var(--line);}
+  .btn-ghost:hover{border-color:var(--ink);background:var(--line-soft);}
+  .btn-ghost:active{transform:scale(.97);}
+  .btn-sm{padding:6px 11px;font-size:12px;}
+  .btn:disabled{opacity:.45;cursor:not-allowed;}
+ 
+  /* ---------- Status pills ---------- */
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:20px;font-size:11.5px;font-weight:600;font-family:'IBM Plex Mono',monospace;}
+  .pill::before{content:"";width:6px;height:6px;border-radius:50%;flex-shrink:0;}
+  .pill.pending{background:var(--amber-bg);color:var(--amber);}
+  .pill.pending::before{background:var(--amber);animation:pulse-dot 1.8s var(--ease) infinite;}
+  @keyframes pulse-dot{0%,100%{box-shadow:0 0 0 0 rgba(180,120,15,0.4);}50%{box-shadow:0 0 0 4px rgba(180,120,15,0);}}
+  .pill.resolved{background:var(--green-bg);color:var(--green);}
+  .pill.resolved::before{background:var(--green);}
+  .pill.overdue{background:var(--red-bg);color:var(--red);}
+  .pill.overdue::before{background:var(--red);animation:pulse-dot-red 1.4s var(--ease) infinite;}
+  @keyframes pulse-dot-red{0%,100%{box-shadow:0 0 0 0 rgba(177,74,59,0.45);}50%{box-shadow:0 0 0 5px rgba(177,74,59,0);}}
+ 
+  /* ---------- Health dashboard ---------- */
+  .health-ring{width:40px;height:40px;flex-shrink:0;}
+  .health-ring circle{transition:stroke-dashoffset var(--dur-slow) var(--ease-out);}
+  .health-cell{display:flex;align-items:center;gap:10px;}
+  .health-score{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:12px;}
+  .trend{font-size:13px;}
+  .trend.up{color:var(--green);} .trend.down{color:var(--red);} .trend.flat{color:var(--ink-soft);}
+  .perf-strip{display:flex;gap:2px;}
+  .perf-block{width:9px;height:16px;border-radius:1px;background:var(--line);}
+  .perf-block.resolved{background:var(--green);}
+  .perf-block.pending{background:var(--amber);}
+  .perf-block.overdue{background:var(--red);}
+ 
+  /* ---------- Toolbar / search ---------- */
+  .toolbar{display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;align-items:center;}
+  .search-wrap{position:relative;flex:1;min-width:220px;}
+  .search-wrap input{width:100%;border:1px solid var(--line);border-radius:2px;padding:9px 66px 9px 32px;font-size:13px;background:var(--panel);color:var(--ink);}
+  .search-wrap input:focus{border-color:var(--stamp);box-shadow:0 0 0 3px var(--amber-bg);outline:none;}
+  .search-wrap .icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--ink-soft);font-size:13px;}
+  .mic-btn{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;font-size:14px;color:var(--ink-soft);padding:4px 6px;border-radius:2px;}
+  .mic-btn:hover{color:var(--stamp);} .mic-btn.listening{color:var(--red);animation:pulse-dot-red 1s infinite;}
+  .filter-select{border:1px solid var(--line);border-radius:2px;padding:9px 10px;font-size:13px;background:var(--panel);color:var(--ink);}
+  .chip-row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;}
+  .chip{border:1px solid var(--line);background:var(--panel);border-radius:20px;padding:5px 11px;font-size:11.5px;font-weight:600;color:var(--ink-soft);transition:all var(--dur-fast) var(--ease);}
+  .chip:hover{border-color:var(--ink);color:var(--ink);}
+  .chip.active{background:var(--ink);color:#fff;border-color:var(--ink);}
+  .chip.save{border-style:dashed;}
+  .advanced-panel{display:none;grid-template-columns:repeat(4,1fr);gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:14px;margin-bottom:14px;}
+  .advanced-panel.open{display:grid;}
+  .advanced-panel .field-mini label{font-size:11px;font-weight:600;display:block;margin-bottom:5px;}
+  .advanced-panel .field-mini input, .advanced-panel .field-mini select{width:100%;border:1px solid var(--line);border-radius:2px;padding:7px 8px;font-size:12.5px;background:var(--paper);color:var(--ink);}
+ 
+  /* ---------- Supplier table ---------- */
+  .table-wrap{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);overflow:hidden;box-shadow:var(--shadow-sm);}
+  .t-row{display:grid;grid-template-columns:28px 1.9fr 1.3fr 1fr 1.3fr auto;align-items:center;gap:14px;padding:15px 18px;border-bottom:1px solid var(--line-soft);opacity:0;animation:row-in var(--dur-med) var(--ease-out) forwards;}
+  @keyframes row-in{from{opacity:0;transform:translateX(-6px);}to{opacity:1;transform:none;}}
+  .t-row:last-child{border-bottom:none;}
+  .t-head{background:var(--line-soft);font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:0.8px;text-transform:uppercase;color:var(--ink-soft);padding:11px 18px;opacity:1;animation:none;}
+  .t-row:not(.t-head){transition:background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);}
+  .t-row:not(.t-head):hover{background:var(--line-soft);box-shadow:inset 3px 0 0 var(--stamp), 0 6px 18px -10px rgba(26,36,33,0.25);transform:translateY(-1px);}
+ 
+  .query-card.resolve-sweep::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;
+    background:linear-gradient(100deg, transparent 0%, rgba(46,110,78,0.35) 45%, transparent 90%);
+    background-size:250% 100%;background-position:150% 0;animation:sweep 900ms var(--ease-out);}
+  @keyframes sweep{from{background-position:150% 0;}to{background-position:-50% 0;}}
+  .t-row.selected-row{background:var(--amber-bg);}
+  .supplier-cell{display:flex;align-items:center;gap:11px;}
+  .avatar{width:32px;height:32px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:12px;color:#fff;position:relative;}
+  .avatar .warn-badge{position:absolute;bottom:-2px;right:-2px;background:var(--red);color:#fff;width:14px;height:14px;border-radius:50%;font-size:9px;display:flex;align-items:center;justify-content:center;border:1.5px solid var(--panel);}
+  .supplier-name{font-weight:600;font-size:14px;}
+  .supplier-code{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--ink-soft);margin-top:2px;}
+  .no-results{padding:40px 18px;text-align:center;color:var(--ink-soft);font-size:13px;}
+  input[type=checkbox]{width:16px;height:16px;accent-color:var(--stamp);cursor:pointer;}
+ 
+  /* ---------- Skeleton loaders ---------- */
+  .skeleton{background:linear-gradient(90deg,var(--line-soft) 25%,var(--line) 50%,var(--line-soft) 75%);background-size:200% 100%;animation:shimmer 1.3s infinite;border-radius:3px;}
+  @keyframes shimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}
+  .skel-row{height:62px;border-bottom:1px solid var(--line-soft);}
+ 
+  /* ---------- Floating bulk bar ---------- */
+  #bulk-bar{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(120%);z-index:70;
+    background:var(--ink);color:#fff;border-radius:6px;box-shadow:var(--shadow-lg);padding:12px 14px;display:flex;align-items:center;gap:10px;
+    transition:transform var(--dur-med) var(--ease-spring);flex-wrap:wrap;max-width:90vw;}
+  #bulk-bar.show{transform:translateX(-50%) translateY(0);}
+  #bulk-bar .count{font-family:'IBM Plex Mono',monospace;font-size:12px;background:#2B362F;padding:5px 9px;border-radius:20px;}
+  #bulk-bar button{all:unset;cursor:pointer;font-size:12px;font-weight:600;padding:7px 11px;border-radius:3px;color:#EAEFE9;transition:background var(--dur-fast) var(--ease);}
+  #bulk-bar button:hover{background:#2B362F;}
+  #bulk-bar button.primary{background:var(--stamp);color:#fff;} #bulk-bar button.primary:hover{background:var(--stamp-dark);}
+ 
+  /* ---------- Form ---------- */
+  .form-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:32px;align-items:start;}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:26px;box-shadow:var(--shadow-sm);}
+  .field{margin-bottom:18px;}
+  .field label{display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;}
+  .field .hint{font-size:11.5px;color:var(--ink-soft);margin-top:5px;}
+  .field select, .field input[type=text], .field input[type=date], .field textarea{width:100%;border:1px solid var(--line);border-radius:2px;padding:10px 11px;font-size:13.5px;background:#fff;color:#1A2421;}
+  html[data-theme="dark"] .field select, html[data-theme="dark"] .field input, html[data-theme="dark"] .field textarea{background:var(--panel);color:var(--ink);}
+  .field select:focus,.field input:focus,.field textarea:focus{outline:none;border-color:var(--stamp);box-shadow:0 0 0 3px var(--amber-bg);}
+  .field textarea{resize:vertical;min-height:110px;}
+  .priority-row{display:flex;gap:8px;}
+  .priority-opt{flex:1;border:1px solid var(--line);border-radius:2px;padding:9px;text-align:center;font-size:12.5px;font-weight:600;color:var(--ink-soft);transition:all var(--dur-fast) var(--ease);}
+  .priority-opt input{display:none;}
+  .priority-opt.checked{border-color:var(--stamp);color:var(--stamp);background:var(--amber-bg);transform:translateY(-1px);}
+  .toggle-row{display:flex;align-items:center;gap:9px;}
+  .switch{position:relative;width:38px;height:21px;background:var(--line);border-radius:20px;transition:background var(--dur-fast) var(--ease);flex-shrink:0;}
+  .switch::after{content:"";position:absolute;top:2px;left:2px;width:17px;height:17px;border-radius:50%;background:#fff;box-shadow:var(--shadow-sm);transition:transform var(--dur-fast) var(--ease-spring);}
+  .switch.on{background:var(--stamp);} .switch.on::after{transform:translateX(17px);}
+ 
+  .side-note{font-size:12.5px;color:var(--ink-soft);line-height:1.65;}
+  .side-note b{color:var(--ink);}
+  .checklist{list-style:none;padding:0;margin:14px 0 0;}
+  .checklist li{display:flex;gap:8px;font-size:12.5px;color:var(--ink-soft);margin-bottom:9px;}
+  .checklist li::before{content:"✓";color:var(--green);font-weight:700;}
+ 
+  .warning-banner{display:flex;gap:10px;align-items:flex-start;background:var(--red-bg);border:1px solid var(--red);border-radius:3px;padding:12px 14px;margin-bottom:18px;font-size:12.5px;color:var(--red);}
+  .warning-banner b{display:block;font-family:'Space Grotesk',sans-serif;font-size:13px;margin-bottom:2px;}
+ 
+  .quick-actions{display:grid;gap:8px;margin-bottom:18px;}
+  .qa-btn{text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:3px;padding:10px 12px;font-size:12.5px;transition:all var(--dur-fast) var(--ease);}
+  .qa-btn:hover{border-color:var(--stamp);background:var(--amber-bg);transform:translateX(2px);}
+  .qa-btn b{display:block;font-size:12.5px;margin-bottom:2px;}
+  .qa-btn span{color:var(--ink-soft);font-size:11.5px;}
+ 
+  .prev-asked{list-style:none;padding:0;margin:0;}
+  .prev-asked li{padding:9px 0;border-bottom:1px solid var(--line-soft);font-size:12px;}
+  .prev-asked li:last-child{border-bottom:none;}
+  .prev-asked .pa-sub{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink-soft);}
+ 
+  /* ---------- Status / timeline / urgency ---------- */
+  .status-layout{display:grid;grid-template-columns:1fr 320px;gap:28px;align-items:start;}
+  body.focus-mode .status-layout{grid-template-columns:1fr;}
+  body.focus-mode .side-panel{display:none;}
+  .query-card{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:22px;margin-bottom:16px;box-shadow:var(--shadow-sm);overflow:hidden;transition:box-shadow var(--dur-med) var(--ease);}
+  .query-card::before{content:"";position:absolute;inset:0;opacity:0.55;pointer-events:none;transition:background var(--dur-slow) var(--ease);}
+  .query-card[data-urgency="calm"]::before{background:linear-gradient(120deg, var(--green-bg), transparent 55%);}
+  .query-card[data-urgency="warm"]::before{background:linear-gradient(120deg, var(--amber-bg), transparent 55%);}
+  .query-card[data-urgency="urgent"]::before{background:linear-gradient(120deg, var(--red-bg), transparent 55%);}
+  .query-card[data-urgency="urgent"]{animation:card-alert-border 1.6s var(--ease) infinite;}
+  @keyframes card-alert-border{0%,100%{box-shadow:var(--shadow-sm), 0 0 0 0 rgba(177,74,59,0.25);}50%{box-shadow:var(--shadow-sm), 0 0 0 5px rgba(177,74,59,0);}}
+  .query-card.flipping{animation:card-flip 550ms var(--ease);}
+  @keyframes card-flip{0%{transform:perspective(800px) rotateY(0);}50%{transform:perspective(800px) rotateY(8deg) scale(.98);opacity:.85;}100%{transform:perspective(800px) rotateY(0);}}
+  .query-card-inner{position:relative;z-index:1;}
+  .query-card-head{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;gap:12px;flex-wrap:wrap;}
+  .qid{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--ink-soft);}
+  .qsubject{font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:16px;margin:4px 0 2px;}
+  .qmeta{font-size:12px;color:var(--ink-soft);}
+  .qmessage{font-size:13px;line-height:1.6;color:var(--ink-soft);margin:12px 0 16px;padding:12px;background:var(--line-soft);border-radius:2px;white-space:pre-wrap;}
+ 
+  .countdown-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:16px;padding:12px 14px;border:1px solid var(--line);border-radius:3px;background:var(--paper);}
+  .countdown-time{font-family:'IBM Plex Mono',monospace;font-size:22px;font-weight:600;letter-spacing:1px;}
+  .countdown-label{font-size:10.5px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:0.6px;}
+  .risk-chip{font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-weight:700;padding:4px 9px;border-radius:20px;text-transform:uppercase;letter-spacing:0.4px;}
+  .risk-chip.low{background:var(--green-bg);color:var(--green);}
+  .risk-chip.medium{background:var(--amber-bg);color:var(--amber);}
+  .risk-chip.high{background:var(--red-bg);color:var(--red);}
+ 
+  .timeline{border-left:2px solid var(--line);margin-left:6px;padding-left:22px;position:relative;}
+  .t-step{position:relative;padding-bottom:22px;opacity:0;animation:step-in var(--dur-med) var(--ease-out) forwards;}
+  @keyframes step-in{from{opacity:0;transform:translateX(-8px);}to{opacity:1;transform:none;}}
+  .t-step:last-child{padding-bottom:0;}
+  .t-step::before{content:"";position:absolute;left:-28px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--line);border:2px solid var(--paper);}
+  .t-step.done::before{background:var(--green);}
+  .t-step.current::before{background:var(--amber);box-shadow:0 0 0 3px var(--amber-bg);animation:ring-pulse 1.8s var(--ease) infinite;}
+  .t-step.current.breathe .t-title{animation:breathe-text 1.8s var(--ease) infinite;}
+  @keyframes breathe-text{0%,100%{opacity:1;}50%{opacity:.6;}}
+  @keyframes ring-pulse{0%,100%{box-shadow:0 0 0 3px var(--amber-bg);}50%{box-shadow:0 0 0 7px var(--amber-bg);}}
+  .t-step .t-title{font-weight:600;font-size:13.5px;}
+  .t-step .t-time{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--ink-soft);margin-top:2px;}
+  .t-step .t-desc{font-size:12.5px;color:var(--ink-soft);margin-top:4px;line-height:1.5;}
+ 
+  .refresh-note{font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:var(--ink-soft);display:flex;align-items:center;gap:6px;margin-bottom:14px;}
+  .refresh-dot{width:6px;height:6px;border-radius:50%;background:var(--green);animation:pulse-dot 2s infinite;}
+ 
+  .collab-block{border-top:1px solid var(--line);margin-top:18px;padding-top:16px;}
+  .collab-row{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap;}
+  .collab-row label{font-size:11.5px;font-weight:600;}
+  .collab-row select{border:1px solid var(--line);border-radius:2px;padding:6px 8px;font-size:12px;background:var(--panel);color:var(--ink);}
+  .watch-btn{border:1px solid var(--line);background:var(--panel);border-radius:20px;padding:5px 12px;font-size:11.5px;font-weight:600;color:var(--ink-soft);}
+  .watch-btn.watching{border-color:var(--blue);color:var(--blue);background:var(--blue-bg);}
+  .thread-list{display:flex;flex-direction:column;gap:10px;margin-bottom:10px;max-height:180px;overflow-y:auto;}
+  .thread-item{font-size:12.5px;background:var(--line-soft);border-radius:3px;padding:8px 10px;}
+  .thread-item b{font-family:'Space Grotesk',sans-serif;font-size:12px;}
+  .thread-item .mention{color:var(--blue);font-weight:600;}
+  .thread-time{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink-soft);margin-top:3px;}
+  .thread-input-row{display:flex;gap:8px;}
+  .thread-input-row input{flex:1;border:1px solid var(--line);border-radius:2px;padding:8px 10px;font-size:12.5px;background:var(--panel);color:var(--ink);}
+ 
+  .qlist-item{border-bottom:1px solid var(--line-soft);font-size:13px;border-radius:2px;transition:background var(--dur-fast) var(--ease);}
+  .qlist-item:last-child{border-bottom:none;}
+  .qlist-item button{all:unset;cursor:pointer;width:100%;display:flex;justify-content:space-between;align-items:center;padding:13px 6px;}
+  .qlist-item:hover{background:var(--line-soft);}
+  .qlist-item.selected{background:var(--amber-bg);box-shadow:inset 2px 0 0 var(--stamp);}
+  .qlist-name{font-weight:600;}
+  .qlist-sub{font-family:'IBM Plex Mono',monospace;font-size:10.5px;color:var(--ink-soft);}
+ 
+  .empty-flag{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--stamp);border:1px dashed var(--stamp);padding:6px 10px;border-radius:2px;display:inline-block;margin-bottom:12px;}
+ 
+  /* ---------- Analytics ---------- */
+  .kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px;}
+  .kpi-card{background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:16px 18px;box-shadow:var(--shadow-sm);}
+  .kpi-label{font-family:'IBM Plex Mono',monospace;font-size:10px;text-transform:uppercase;color:var(--ink-soft);letter-spacing:0.5px;}
+  .kpi-value{font-family:'Space Grotesk',sans-serif;font-size:26px;font-weight:700;margin-top:4px;}
+  .kpi-sub{font-size:11px;color:var(--ink-soft);margin-top:2px;}
+  .analytics-grid{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;margin-bottom:20px;}
+  .bar-chart{display:flex;align-items:flex-end;gap:10px;height:150px;padding-top:10px;}
+  .bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;}
+  .bar-fill{width:100%;border-radius:2px 2px 0 0;background:linear-gradient(180deg, var(--stamp), var(--stamp-dark));position:relative;overflow:hidden;transition:height var(--dur-slow) var(--ease-out);}
+  .bar-fill::after{content:"";position:absolute;inset:0;background:linear-gradient(120deg, transparent 30%, rgba(255,255,255,0.25) 50%, transparent 70%);background-size:200% 100%;animation:shimmer 2.4s infinite;}
+  .bar-label{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink-soft);}
+  .cat-bar-row{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
+  .cat-bar-label{width:150px;font-size:12px;flex-shrink:0;}
+  .cat-bar-track{flex:1;height:9px;background:var(--line-soft);border-radius:10px;overflow:hidden;}
+  .cat-bar-fill{height:100%;background:var(--blue);border-radius:10px;transition:width var(--dur-slow) var(--ease-out);}
+  .cat-bar-count{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--ink-soft);width:20px;text-align:right;}
+  .rank-table{width:100%;border-collapse:collapse;font-size:12.5px;}
+  .rank-table th{text-align:left;font-family:'IBM Plex Mono',monospace;font-size:10px;text-transform:uppercase;color:var(--ink-soft);padding:8px 6px;border-bottom:1px solid var(--line);}
+  .rank-table td{padding:9px 6px;border-bottom:1px solid var(--line-soft);}
+  .heatmap-row{display:flex;gap:6px;}
+  .heat-cell{flex:1;aspect-ratio:1;border-radius:3px;display:flex;align-items:center;justify-content:center;font-family:'IBM Plex Mono',monospace;font-size:10px;color:#fff;font-weight:600;}
+  .heat-day{text-align:center;font-size:10px;color:var(--ink-soft);margin-top:4px;font-family:'IBM Plex Mono',monospace;}
+  .export-row{display:flex;gap:8px;margin-bottom:16px;}
+ 
+  /* ---------- Stamp confirmation ---------- */
+  #stamp-overlay{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;background:rgba(26,36,33,0.28);opacity:0;pointer-events:none;transition:opacity var(--dur-fast) var(--ease);}
+  #stamp-overlay.show{opacity:1;}
+  .stamp-mark{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:30px;color:var(--stamp);border:4px solid var(--stamp);border-radius:8px;padding:16px 34px;text-transform:uppercase;letter-spacing:2px;background:rgba(250,250,247,0.96);transform:scale(1.5) rotate(-8deg);opacity:0;}
+  #stamp-overlay.show .stamp-mark{animation:stamp-slam 650ms var(--ease-spring) forwards;}
+  @keyframes stamp-slam{0%{transform:scale(1.6) rotate(-14deg);opacity:0;}55%{transform:scale(0.96) rotate(-6deg);opacity:1;}75%{transform:scale(1.04) rotate(-8deg);}100%{transform:scale(1) rotate(-8deg);opacity:1;}}
+ 
+  /* ---------- Confetti ---------- */
+  .confetti-piece{position:fixed;top:-10px;width:8px;height:8px;z-index:250;pointer-events:none;animation:confetti-fall linear forwards;}
+  @keyframes confetti-fall{to{transform:translateY(100vh) rotate(540deg);opacity:0;}}
+ 
+  /* ---------- Toasts ---------- */
+  #toast-container{position:fixed;bottom:22px;right:22px;z-index:300;display:flex;flex-direction:column;gap:10px;}
+  .toast{background:var(--ink);color:#EAEFE9;padding:12px 16px;border-radius:3px;box-shadow:var(--shadow-lg);font-size:13px;display:flex;align-items:center;gap:10px;min-width:240px;animation:toast-in var(--dur-med) var(--ease-out);border-left:3px solid var(--green);}
+  .toast.warn{border-left-color:var(--amber);}
+  .toast.info{border-left-color:var(--blue);}
+  .toast.achieve{border-left-color:#C9A227;background:linear-gradient(135deg, var(--ink), #2A2210);}
+  .perfect-badge{display:inline-flex;align-items:center;gap:6px;background:var(--green-bg);color:var(--green);border:1px solid var(--green);border-radius:20px;padding:5px 12px;font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:700;animation:badge-in var(--dur-med) var(--ease-spring);}
+  @keyframes badge-in{from{opacity:0;transform:scale(.8);}to{opacity:1;transform:none;}}
+  @keyframes toast-in{from{opacity:0;transform:translateY(10px) scale(.96);}to{opacity:1;transform:none;}}
+  .toast.leaving{animation:toast-out var(--dur-fast) var(--ease) forwards;}
+  @keyframes toast-out{to{opacity:0;transform:translateX(20px);}}
+ 
+  @media (max-width: 1000px){
+    .app{flex-direction:column;}
+    .rail{width:100%;flex-direction:row;align-items:center;padding:14px 18px;gap:14px;}
+    .rail-nav{flex-direction:row;margin-left:auto;}
+    .rail-nav-indicator,.rail-alert-box{display:none;}
+    .rail-foot{display:none;}
+    .form-grid,.status-layout,.analytics-grid{grid-template-columns:1fr;}
+    .t-row{grid-template-columns:1fr;gap:6px;}
+    .t-row .health-cell{flex-wrap:wrap;}
+    .main{padding:70px 18px 60px;}
+    .kpi-grid{grid-template-columns:1fr 1fr;}
+    .global-bar{top:10px;right:12px;}
+    .btn, .chip, .qa-btn, .icon-btn, input[type=checkbox]{min-height:44px;}
+    input[type=checkbox]{min-width:44px;}
+    .rail-nav button{min-height:44px;}
+  }
+</style>
+</head>
+<body>
+ 
+<div id="ambient-mesh"></div>
+<div id="health-tint"></div>
+<div id="float-shapes"></div>
+<div id="vignette"></div>
+<div id="offline-banner">You're offline — changes are kept locally and will sync once you're back online.</div>
+ 
+<!-- ================= LOGIN GATE ================= -->
+<div id="login-screen">
+  <div class="login-card" role="dialog" aria-modal="true" aria-labelledby="login-title-el">
+    <div class="login-mark">TR</div>
+    <h1 class="login-title" id="login-title-el">Sign in to Trace</h1>
+    <p class="login-sub">Supplier QA query log — Sunridge Foods Ltd.</p>
+    <form id="login-form" onsubmit="handleLogin(event)">
+      <div class="login-field">
+        <label for="l-email">Work email</label>
+        <input type="text" id="l-email" value="a.rao@sunridgefoods.com" autocomplete="username">
+      </div>
+      <div class="login-field">
+        <label for="l-pass">Password</label>
+        <input type="password" id="l-pass" value="demo1234" autocomplete="current-password">
+      </div>
+      <div class="login-error" id="login-error">That combination wasn't recognized — try the demo credentials below.</div>
+      <div class="login-actions">
+        <button type="submit" class="btn btn-primary btn-block">Sign in →</button>
+        <button type="button" class="btn btn-ghost btn-block" onclick="handleLogin(null,true)">Continue as demo user</button>
+      </div>
+    </form>
+    <div class="login-demo-hint">DEMO ACCESS — any email/password signs you in.<br>Prefilled fields work out of the box.</div>
+  </div>
+</div>
+ 
+<div id="stamp-overlay" aria-hidden="true"><div class="stamp-mark">Query Logged</div></div>
+<div id="toast-container" role="status" aria-live="polite"></div>
+ 
+<!-- ================= GLOBAL UTILITY BAR ================= -->
+<div class="global-bar" id="global-bar">
+  <div style="position:relative;">
+    <button class="icon-btn" id="bell-btn" aria-label="Notifications" title="Notifications (updates since your last visit)" onclick="toggleDropdown('notif')">
+      🔔<span class="badge" id="notif-badge">0</span>
+    </button>
+    <div class="dropdown-panel" id="notif-panel">
+      <div class="dropdown-head">Recent activity</div>
+      <div id="notif-list"></div>
+    </div>
+  </div>
+  <button class="icon-btn" id="focus-btn" aria-label="Toggle focus mode" title="Focus mode — hide non-essential panels" onclick="toggleFocusMode()">⛶</button>
+  <button class="icon-btn" id="theme-btn" aria-label="Toggle dark mode" title="Toggle dark mode" onclick="toggleTheme()">🌙</button>
+</div>
+ 
+<div class="app" id="app">
+  <nav class="rail">
+    <div class="rail-brand">
+      <div class="mark">TR</div>
+      <div>
+        <div class="name">Trace</div>
+        <div class="sub">Supplier QA Log</div>
+      </div>
+    </div>
+    <div class="rail-nav" id="rail-nav">
+      <div class="rail-nav-indicator" id="rail-indicator"></div>
+      <button class="active" data-screen="list" onclick="showScreen('list',this)"><span class="num">01</span> Suppliers <span class="kbd">⌃1</span></button>
+      <button data-screen="new" onclick="showScreen('new',this)"><span class="num">02</span> Raise Query <span class="kbd">⌃2</span></button>
+      <button data-screen="status" onclick="showScreen('status',this)"><span class="num">03</span> Query Status <span class="kbd">⌃3</span></button>
+      <button data-screen="analytics" onclick="showScreen('analytics',this)"><span class="num">04</span> Analytics <span class="kbd">⌃4</span></button>
+    </div>
+ 
+    <div class="rail-alert-box" id="rail-alert-box"></div>
+ 
+    <div class="rail-foot">
+      SIGNED IN AS<br>
+      <span style="color:#EAEFE9" id="rail-user-name">A. Rao, QA Manager</span><br>
+      Sunridge Foods Ltd.
+      <button class="logout" onclick="handleLogout()">Sign out</button>
+    </div>
+  </nav>
+ 
+  <main class="main">
+ 
+    <!-- SCREEN 1: SUPPLIER LIST / HEALTH DASHBOARD -->
+    <section class="screen active" id="screen-list">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow">01 — Supplier Health Dashboard</p>
+          <h1 class="page-title">Suppliers &amp; open queries</h1>
+          <p class="page-desc">Health score, 6-month performance, and trend for every supplier — scan reliability at a glance, no reading required.</p>
+        </div>
+        <div id="perfect-badge-slot"></div>
+      </div>
+ 
+      <div class="toolbar">
+        <div class="search-wrap">
+          <span class="icon">⌕</span>
+          <input type="text" id="search-input" placeholder="Search suppliers by name or code… (typo-tolerant)" oninput="renderSuppliers()">
+          <button class="mic-btn" id="mic-btn" aria-label="Search by voice" title="Search by voice" onclick="startVoiceSearch()">🎙</button>
+        </div>
+        <select class="filter-select" id="status-filter" onchange="renderSuppliers()">
+          <option value="">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="overdue">Overdue</option>
+          <option value="resolved">Resolved</option>
+          <option value="none">No queries</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" onclick="toggleAdvanced()">Advanced filters ▾</button>
+      </div>
+ 
+      <div class="advanced-panel" id="advanced-panel">
+        <div class="field-mini"><label>Category</label>
+          <select id="adv-category"><option value="">Any</option><option>Allergen information</option><option>Certificate expiry</option><option>Ingredient safety</option><option>Traceability / batch record</option></select>
+        </div>
+        <div class="field-mini"><label>Priority</label>
+          <select id="adv-priority"><option value="">Any</option><option>Standard</option><option>Urgent</option><option>Audit-critical</option></select>
+        </div>
+        <div class="field-mini"><label>From</label><input type="date" id="adv-from"></div>
+        <div class="field-mini"><label>To</label><input type="date" id="adv-to"></div>
+      </div>
+ 
+      <div class="chip-row">
+        <button class="chip" onclick="applyQuickFilter('priority', event)">My priority queries</button>
+        <button class="chip" onclick="applyQuickFilter('overdue', event)">Overdue</button>
+        <button class="chip" onclick="applyQuickFilter('pending', event)">Awaiting response</button>
+        <button class="chip" onclick="applyQuickFilter('atrisk', event)">At risk (health &lt; 60)</button>
+        <button class="chip" onclick="applyQuickFilter('', event)">Clear</button>
+        <button class="chip save" onclick="saveCurrentSearch()">+ Save current search</button>
+        <span id="saved-search-chips"></span>
+      </div>
+ 
+      <div class="table-wrap">
+        <div class="t-row t-head">
+          <div><input type="checkbox" id="select-all" aria-label="Select all suppliers" onchange="toggleSelectAll(this)"></div>
+          <div>Supplier</div>
+          <div>Health / 6-mo trend</div>
+          <div>Open</div>
+          <div>Status</div>
+          <div></div>
+        </div>
+        <div id="supplier-rows"></div>
+      </div>
+    </section>
+ 
+    <!-- SCREEN 2: RAISE NEW QUERY -->
+    <section class="screen" id="screen-new">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow">02 — New Query</p>
+          <h1 class="page-title">Raise a query</h1>
+          <p class="page-desc">Pick a supplier and Trace suggests what you probably want to ask, based on their history.</p>
+        </div>
+      </div>
+ 
+      <div class="form-grid">
+        <div class="card">
+          <div id="expiry-warning"></div>
+ 
+          <form id="query-form" onsubmit="submitQuery(event)">
+            <div class="field">
+              <label for="f-supplier">Supplier</label>
+              <select id="f-supplier" onchange="onSupplierChange()" required></select>
+            </div>
+ 
+            <div id="quick-actions-block"></div>
+ 
+            <div class="field">
+              <label for="f-category">Query category</label>
+              <select id="f-category" required>
+                <option value="">Select a category</option>
+                <option>Allergen information</option>
+                <option>Certificate expiry</option>
+                <option>Ingredient safety</option>
+                <option>Traceability / batch record</option>
+                <option>Other</option>
+              </select>
+            </div>
+ 
+            <div class="field">
+              <label for="f-subject">Subject</label>
+              <input type="text" id="f-subject" placeholder="e.g. Confirm allergen list for Batch #4471" required>
+            </div>
+ 
+            <div class="field">
+              <label for="f-message">Question details</label>
+              <textarea id="f-message" placeholder="Describe exactly what you need confirmed. Use @name to loop in a teammate." required></textarea>
+              <div class="hint">This is sent to the supplier's QA contact and logged against their record.</div>
+            </div>
+ 
+            <div class="field">
+              <label>Priority</label>
+              <div class="priority-row" id="priority-row">
+                <label class="priority-opt checked"><input type="radio" name="priority" value="Standard" checked> Standard</label>
+                <label class="priority-opt"><input type="radio" name="priority" value="Urgent"> Urgent</label>
+                <label class="priority-opt"><input type="radio" name="priority" value="Audit-critical"> Audit-critical</label>
+              </div>
+              <div class="hint">Audit-critical notifies the supplier's account manager directly.</div>
+            </div>
+ 
+            <div class="field toggle-row">
+              <button type="button" class="switch" id="repeat-switch" onclick="this.classList.toggle('on')" aria-label="Repeat monthly"></button>
+              <label style="margin:0;">Repeat this query monthly</label>
+            </div>
+ 
+            <button type="submit" class="btn btn-primary">Submit query →</button>
+            <button type="button" class="btn btn-ghost" onclick="saveTemplate()">Save as template</button>
+          </form>
+        </div>
+ 
+        <div>
+          <p class="eyebrow" style="margin-bottom:10px;">Previously asked</p>
+          <ul class="prev-asked" id="prev-asked-list"><li>Select a supplier to see their query history.</li></ul>
+ 
+          <p class="eyebrow" style="margin:20px 0 10px;">Why this matters</p>
+          <div class="side-note">One question, <b>one record</b> — not a thread buried in someone's inbox.</div>
+          <ul class="checklist">
+            <li>Every query is timestamped and supplier-linked</li>
+            <li>Audit-critical queries route to a named contact</li>
+            <li>Nothing is marked resolved without a written response</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+ 
+    <!-- SCREEN 3: QUERY STATUS -->
+    <section class="screen" id="screen-status">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow">03 — Query Status</p>
+          <h1 class="page-title">Track a query</h1>
+          <p class="page-desc">Live urgency indicators, countdown to SLA, and the full collaboration thread — one screen instead of a follow-up email.</p>
+        </div>
+      </div>
+ 
+      <div class="refresh-note"><span class="refresh-dot"></span> Auto-checking for supplier updates every 30s</div>
+ 
+      <div class="status-layout">
+        <div id="query-detail"></div>
+        <div class="card side-panel" style="padding:18px;">
+          <p class="eyebrow" style="margin-bottom:4px;">All queries</p>
+          <div id="query-list"></div>
+        </div>
+      </div>
+    </section>
+ 
+    <!-- SCREEN 4: ANALYTICS -->
+    <section class="screen" id="screen-analytics">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow">04 — Analytics</p>
+          <h1 class="page-title">Program performance</h1>
+          <p class="page-desc">Trends across every supplier, so you can prove the program is working and spot risk before an audit does.</p>
+        </div>
+      </div>
+ 
+      <div class="export-row">
+        <input type="date" class="filter-select"><span style="align-self:center;color:var(--ink-soft);font-size:12px;">to</span><input type="date" class="filter-select">
+        <button class="btn btn-ghost btn-sm" onclick="showToast('Export started — PDF will download shortly (demo).','info')">Export PDF</button>
+        <button class="btn btn-ghost btn-sm" onclick="showToast('Export started — CSV will download shortly (demo).','info')">Export CSV</button>
+      </div>
+ 
+      <div class="kpi-grid" id="kpi-grid"></div>
+ 
+      <div class="analytics-grid">
+        <div class="card">
+          <p class="eyebrow" style="margin-bottom:14px;">Query volume — last 6 months</p>
+          <div class="bar-chart" id="volume-chart"></div>
+        </div>
+        <div class="card">
+          <p class="eyebrow" style="margin-bottom:14px;">By category</p>
+          <div id="category-chart"></div>
+        </div>
+      </div>
+ 
+      <div class="analytics-grid">
+        <div class="card">
+          <p class="eyebrow" style="margin-bottom:10px;">Supplier reliability ranking</p>
+          <table class="rank-table"><thead><tr><th>#</th><th>Supplier</th><th>Score</th><th>Trend</th></tr></thead><tbody id="rank-body"></tbody></table>
+        </div>
+        <div class="card">
+          <p class="eyebrow" style="margin-bottom:10px;">Query volume by day of week</p>
+          <div class="heatmap-row" id="heatmap-row"></div>
+          <div class="heatmap-row" id="heatmap-days"></div>
+        </div>
+      </div>
+    </section>
+ 
+  </main>
+</div>
+ 
+<div id="bulk-bar">
+  <span class="count" id="bulk-count">0 selected</span>
+  <button onclick="bulkAction('reminder')">Send bulk reminder</button>
+  <button onclick="bulkAction('report')">Generate report</button>
+  <button onclick="bulkAction('cert')">Request cert updates</button>
+  <button onclick="bulkAction('batch')">Create batch queries</button>
+  <button class="primary" onclick="bulkAction('resolve')">Mark resolved</button>
+  <button onclick="clearSelection()">✕</button>
+</div>
+ 
+<script>
+/* ================= DATA ================= */
+const suppliers = [
+  {id:'SUP-014', name:'Greenfield Dairy Co.', category:'Dairy & cultures', color:'#2E6E4E', healthScore:88, trend:'up', history:['resolved','resolved','pending','resolved','resolved','resolved'], certExpiry:'30 Aug 2026'},
+  {id:'SUP-027', name:'Nordic Grain Mills', category:'Cereals & flour', color:'#B4780F', healthScore:74, trend:'flat', history:['resolved','overdue','resolved','resolved','pending','resolved']},
+  {id:'SUP-031', name:'Pacific Seafood Traders', category:'Seafood', color:'#1D6FA5', healthScore:96, trend:'up', history:['resolved','resolved','resolved','resolved','resolved','resolved']},
+  {id:'SUP-042', name:'Sunrise Spice Exports', category:'Spices & seasoning', color:'#B14A3B', healthScore:52, trend:'down', history:['pending','overdue','overdue','pending','resolved','pending']},
+  {id:'SUP-058', name:'Alpine Cheese Cooperative', category:'Dairy & cultures', color:'#2E6E4E', healthScore:85, trend:'up', history:['resolved','resolved','resolved','pending','resolved','resolved']},
+  {id:'SUP-066', name:'Coral Bay Packaging', category:'Packaging materials', color:'#6B5B95', healthScore:79, trend:'flat', history:['resolved','resolved','overdue','resolved','resolved','resolved']},
+];
+ 
+const teamMembers = ['A. Rao','K. Fernandes','J. Osei','M. Lindqvist'];
+ 
+const QUICK_ACTIONS = [
+  {label:'Request updated certificate', category:'Certificate expiry', subject:'Request updated certificate', message:'Could you share your most recently renewed certificate for our records ahead of the upcoming audit?'},
+  {label:'Confirm allergen status', category:'Allergen information', subject:'Confirm allergen status for latest batch', message:'Please confirm the current allergen declaration for your latest shipment batch.'},
+  {label:'Request batch test results', category:'Ingredient safety', subject:'Request batch test results', message:'Could you share the lab test results for the most recent batch shipped to us?'},
+];
+ 
+let queries = [
+  {id:'QRY-2201', supplierId:'SUP-042', subject:'Confirm allergen list for Batch #4471', category:'Allergen information', priority:'Urgent', status:'pending', riskLevel:'high', submittedAt:Date.now()-1000*60*60*19, watchers:['A. Rao'], assignee:'A. Rao', notes:[], comments:[{author:'K. Fernandes', text:'Flagging this for @A. Rao — this batch ships Friday.', time:'11 Aug, 10:02'}],
+    steps:[
+      {title:'Submitted by QA', time:'11 Aug, 09:14', desc:'Query sent to Sunrise Spice Exports QA contact.', state:'done'},
+      {title:'Acknowledged by supplier', time:'11 Aug, 14:02', desc:'Supplier confirmed receipt, reviewing with lab.', state:'done'},
+      {title:'Awaiting supplier response', time:'Expected by 13 Aug', desc:'Response due within 24 hours (urgent SLA).', state:'current'},
+      {title:'Resolved', time:'—', desc:'Closed once written confirmation is received.', state:'pending'},
+    ]},
+  {id:'QRY-2198', supplierId:'SUP-014', subject:'Organic certificate renewal — due 30 Aug', category:'Certificate expiry', priority:'Standard', status:'pending', riskLevel:'medium', submittedAt:Date.now()-1000*60*60*30, watchers:[], assignee:null, notes:[], comments:[],
+    steps:[
+      {title:'Submitted by QA', time:'09 Aug, 16:40', desc:'Reminder sent ahead of certificate expiry.', state:'done'},
+      {title:'Acknowledged by supplier', time:'—', desc:'Not yet acknowledged.', state:'current'},
+      {title:'Resolved', time:'—', desc:'Closed once renewed certificate is uploaded.', state:'pending'},
+    ]},
+  {id:'QRY-2190', supplierId:'SUP-031', subject:'Heavy metal test results for Batch #3390', category:'Ingredient safety', priority:'Audit-critical', status:'resolved', riskLevel:'low', submittedAt:Date.now()-1000*60*60*24*7, watchers:['A. Rao'], assignee:'J. Osei', notes:[{author:'A. Rao', text:'Filed to Q3 audit binder.', time:'05 Aug, 17:30'}], comments:[],
+    steps:[
+      {title:'Submitted by QA', time:'04 Aug, 10:05', desc:'Requested lab test results for audit file.', state:'done'},
+      {title:'Acknowledged by supplier', time:'04 Aug, 15:30', desc:'Supplier confirmed test was already on file.', state:'done'},
+      {title:'In review', time:'05 Aug, 09:00', desc:'QA cross-checked results against limits.', state:'done'},
+      {title:'Resolved', time:'05 Aug, 17:22', desc:'Results within limit. Filed to audit record.', state:'done'},
+    ]},
+];
+ 
+const SLA_HOURS = {Standard:48, Urgent:24, 'Audit-critical':12};
+let activeQueryId = queries[0].id;
+let queryCounter = 2202;
+let selectedIds = new Set();
+let savedSearches = [];
+let templates = [];
+let notifications = [
+  {msg:'Sunrise Spice Exports acknowledged QRY-2201.', time:'2h ago', type:'blue'},
+  {msg:'Certificate for Greenfield Dairy expires in 18 days.', time:'1d ago', type:'red'},
+  {msg:'Weekly supplier health summary is ready.', time:'2d ago', type:'amber'},
+];
+ 
+/* ================= LOGIN ================= */
+function handleLogin(e, demo){
+  if(e) e.preventDefault();
+  const email = document.getElementById('l-email').value.trim();
+  const pass = document.getElementById('l-pass').value.trim();
+  const errorEl = document.getElementById('login-error');
+  if(!demo && (!email || !pass)){ errorEl.classList.add('show'); return; }
+  errorEl.classList.remove('show');
+  const name = demo ? 'Demo User' : (email.split('@')[0]||'QA Manager').replace(/[.\-_]/g,' ');
+  document.getElementById('rail-user-name').textContent = (name.charAt(0).toUpperCase()+name.slice(1))+', QA Manager';
+  document.getElementById('login-screen').classList.add('hidden');
+  document.getElementById('app').classList.add('revealed');
+  positionIndicator(document.querySelector('.rail-nav button.active'));
+  showToast('Signed in — welcome back.', 'success');
+  setTimeout(()=>showToast('Weekly Supplier Health Summary: Sunrise Spice Exports is trending down.', 'warn'), 1800);
+}
+function handleLogout(){
+  document.getElementById('login-screen').classList.remove('hidden');
+  document.getElementById('app').classList.remove('revealed');
+}
+ 
+/* ================= Theme / focus mode ================= */
+function toggleTheme(){
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
+  document.getElementById('theme-btn').textContent = isDark ? '🌙' : '☀️';
+  localStorage.setItem('trace-theme', isDark ? 'light' : 'dark');
+}
+(function initTheme(){
+  const saved = localStorage.getItem('trace-theme');
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  if(saved === 'dark' || (!saved && prefersDark)){
+    document.documentElement.setAttribute('data-theme','dark');
+  }
+})();
+function toggleFocusMode(){
+  document.body.classList.toggle('focus-mode');
+  document.getElementById('focus-btn').style.color = document.body.classList.contains('focus-mode') ? 'var(--stamp)' : '';
+}
+ 
+/* ================= Dropdown / notifications ================= */
+function toggleDropdown(which){
+  document.getElementById('notif-panel').classList.toggle('open');
+}
+document.addEventListener('click', (e)=>{
+  if(!e.target.closest('#bell-btn') && !e.target.closest('#notif-panel')){
+    document.getElementById('notif-panel').classList.remove('open');
+  }
+});
+function renderNotifications(){
+  document.getElementById('notif-badge').textContent = notifications.length;
+  document.getElementById('notif-list').innerHTML = notifications.map(n=>`
+    <div class="notif-item"><span class="notif-dot ${n.type}"></span>
+      <div><div>${escapeHTML(n.msg)}</div><div class="notif-time">${escapeHTML(n.time)}</div></div>
+    </div>`).join('');
+  const atRisk = suppliers.filter(s=>s.healthScore<60);
+  document.getElementById('rail-alert-box').innerHTML = atRisk.length
+    ? `<b>⚠ At-risk suppliers</b>${atRisk.map(s=>s.name).join(', ')} — health score below 60.`
+    : `<b>✓ All clear</b>No suppliers currently at risk.`;
+}
+ 
+/* ================= Nav ================= */
+function positionIndicator(btn){
+  const indicator = document.getElementById('rail-indicator');
+  if(!btn || window.innerWidth <= 1000) return;
+  indicator.style.transform = `translateY(${btn.offsetTop}px)`;
+}
+function showScreen(name, btn){
+  const current = document.querySelector('.screen.active');
+  const next = document.getElementById('screen-'+name);
+  if(!next) return;
+  document.querySelectorAll('.rail-nav button').forEach(b=>b.classList.remove('active'));
+  if(btn){ btn.classList.add('active'); positionIndicator(btn); }
+  if(current !== next){
+    if(current) current.classList.remove('active');
+    next.classList.remove('active'); void next.offsetWidth; next.classList.add('active');
+  }
+  if(name==='status') renderStatus();
+  if(name==='analytics') renderAnalytics();
+}
+window.addEventListener('resize', ()=>positionIndicator(document.querySelector('.rail-nav button.active')));
+ 
+document.addEventListener('keydown', (e)=>{
+  if(!e.ctrlKey && !e.metaKey) return;
+  const map = {'1':'list','2':'new','3':'status','4':'analytics'};
+  if(map[e.key]){
+    e.preventDefault();
+    showScreen(map[e.key], document.querySelector(`.rail-nav button[data-screen="${map[e.key]}"]`));
+  } else if(e.key.toLowerCase()==='f'){
+    e.preventDefault();
+    const btn = document.querySelector('.rail-nav button[data-screen="list"]');
+    showScreen('list', btn);
+    setTimeout(()=>document.getElementById('search-input').focus(), 260);
+  }
+});
+ 
+/* ================= Toasts / stamp / confetti ================= */
+function showToast(msg, type='success'){
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  toast.className = 'toast' + (type==='warn' ? ' warn' : type==='info' ? ' info' : type==='achieve' ? ' achieve' : '');
+  toast.textContent = msg;
+  container.appendChild(toast);
+  setTimeout(()=>{ toast.classList.add('leaving'); setTimeout(()=>toast.remove(), 200); }, 3400);
+}
+function playStamp(){
+  const overlay = document.getElementById('stamp-overlay');
+  overlay.classList.add('show');
+  setTimeout(()=>overlay.classList.remove('show'), 900);
+}
+function fireConfetti(){
+  const colors = ['#2E6E4E','#C1440E','#B4780F','#1D6FA5'];
+  for(let i=0;i<24;i++){
+    const p = document.createElement('div');
+    p.className = 'confetti-piece';
+    p.style.left = Math.random()*100+'vw';
+    p.style.background = colors[i%colors.length];
+    p.style.animationDuration = (1.4+Math.random()*1.1)+'s';
+    p.style.opacity = 0.9;
+    document.body.appendChild(p);
+    setTimeout(()=>p.remove(), 2600);
+  }
+}
+ 
+/* ================= Ambient background engine ================= */
+function updateAmbientTime(){
+  const hr = new Date().getHours();
+  let a, b;
+  if(hr < 11){ a='rgba(180,120,15,0.07)'; b='rgba(46,110,78,0.04)'; }        // morning: warm gold
+  else if(hr < 17){ a='rgba(29,111,165,0.06)'; b='rgba(70,100,120,0.04)'; }   // afternoon: crisp blue
+  else { a='rgba(46,110,78,0.08)'; b='rgba(193,68,14,0.05)'; }               // evening: deep green
+  document.documentElement.style.setProperty('--tod-a', a);
+  document.documentElement.style.setProperty('--tod-b', b);
+}
+function createFloatShapes(){
+  const wrap = document.getElementById('float-shapes');
+  const shapeColors = suppliers.map(s=>s.color);
+  const shapeDefs = ['circle','triangle','square'];
+  for(let i=0;i<7;i++){
+    const el = document.createElement('div');
+    const kind = shapeDefs[i % shapeDefs.length];
+    const size = 30 + Math.random()*70;
+    el.className = 'float-shape';
+    el.style.left = (Math.random()*100)+'vw';
+    el.style.top = (Math.random()*100)+'vh';
+    el.style.width = size+'px';
+    el.style.height = size+'px';
+    el.style.background = kind==='triangle' ? 'transparent' : shapeColors[i % shapeColors.length];
+    if(kind==='circle') el.style.borderRadius='50%';
+    if(kind==='square') el.style.borderRadius='6px';
+    if(kind==='triangle'){
+      el.style.width='0'; el.style.height='0';
+      el.style.borderLeft = (size/2)+'px solid transparent';
+      el.style.borderRight = (size/2)+'px solid transparent';
+      el.style.borderBottom = size+'px solid '+shapeColors[i % shapeColors.length];
+    }
+    el.style.animationDuration = (26 + Math.random()*24)+'s';
+    el.style.animationDelay = (Math.random()*-30)+'s';
+    wrap.appendChild(el);
+  }
+}
+function updateHealthTint(){
+  const tint = document.getElementById('health-tint');
+  const openQs = queries.filter(q=>q.status!=='resolved');
+  let color, opacity;
+  if(openQs.length===0){ color='rgba(46,110,78,0.06)'; opacity=1; }
+  else if(openQs.some(q=>q.status==='overdue' || (q.priority==='Audit-critical'))){ color='rgba(177,74,59,0.05)'; opacity=1; }
+  else{ color='rgba(180,120,15,0.045)'; opacity=1; }
+  tint.style.background = `radial-gradient(ellipse 70% 60% at 50% 30%, ${color}, transparent 65%)`;
+  tint.style.opacity = opacity;
+}
+function createRipple(x,y){
+  const r = document.createElement('div');
+  r.className='ripple';
+  r.style.left=x+'px'; r.style.top=y+'px';
+  r.style.width='24px'; r.style.height='24px';
+  document.body.appendChild(r);
+  setTimeout(()=>r.remove(), 950);
+}
+ 
+window.addEventListener('online', ()=>document.getElementById('offline-banner').classList.remove('show'));
+window.addEventListener('offline', ()=>document.getElementById('offline-banner').classList.add('show'));
+ 
+/* Swipe navigation between screens on touch devices */
+(function initSwipe(){
+  let touchStartX = 0;
+  const order = ['list','new','status','analytics'];
+  document.addEventListener('touchstart', e=>{ touchStartX = e.touches[0].clientX; }, {passive:true});
+  document.addEventListener('touchend', e=>{
+    const dx = e.changedTouches[0].clientX - touchStartX;
+    if(Math.abs(dx) < 70 || window.innerWidth > 1000) return;
+    const activeBtn = document.querySelector('.rail-nav button.active');
+    const currentName = activeBtn ? activeBtn.dataset.screen : 'list';
+    let idx = order.indexOf(currentName);
+    idx = dx < 0 ? Math.min(idx+1, order.length-1) : Math.max(idx-1, 0);
+    showScreen(order[idx], document.querySelector(`.rail-nav button[data-screen="${order[idx]}"]`));
+  }, {passive:true});
+})();
+ 
+/* ================= Achievements ================= */
+let resolvedTodayCount = 0;
+let firstQueryLogged = false;
+function checkAchievements(kind){
+  if(kind==='first-of-day' && !firstQueryLogged){
+    firstQueryLogged = true;
+    showToast('☀ Morning Productivity — first query logged today.', 'achieve');
+  }
+  if(kind==='resolved'){
+    resolvedTodayCount++;
+    if(resolvedTodayCount === 5) showToast('🏆 Supplier Rockstar — 5 queries resolved today.', 'achieve');
+    const allResolved = queries.every(q=>q.status==='resolved');
+    if(allResolved) showPerfectBadge();
+  }
+}
+function showPerfectBadge(){
+  document.getElementById('perfect-badge-slot').innerHTML = `<span class="perfect-badge">✓ Perfect score — all queries resolved</span>`;
+  showToast('🎉 Perfect Score — every open query is resolved.', 'achieve');
+}
+ 
+/* ================= Helpers ================= */
+function escapeHTML(v){ return String(v).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'})[c]); }
+function getInitials(name){ return name.split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase(); }
+function fuzzyMatch(term, target){
+  term = term.toLowerCase(); target = target.toLowerCase();
+  if(target.includes(term)) return true;
+  let ti=0;
+  for(const ch of term){ ti = target.indexOf(ch, ti); if(ti===-1) return false; ti++; }
+  return true;
+}
+function renderMentions(text){
+  return escapeHTML(text).replace(/@([A-Za-z.]+)/g, '<span class="mention">@$1</span>');
+}
+ 
+/* ================= Health / supplier stats ================= */
+function supplierQueryStats(supId){
+  const qs = queries.filter(q=>q.supplierId===supId);
+  const open = qs.filter(q=>q.status!=='resolved').length;
+  let status = 'resolved';
+  if(qs.length===0) status = 'none';
+  else if(qs.some(q=>q.status==='overdue')) status='overdue';
+  else if(open>0) status='pending';
+  const hasAuditCritical = qs.some(q=>q.priority==='Audit-critical' && q.status!=='resolved');
+  const last = qs.length ? qs[0] : null;
+  return {open, status, last, hasAuditCritical};
+}
+function healthRingSVG(score){
+  const r=16, c=2*Math.PI*r;
+  const color = score>=75 ? 'var(--green)' : score>=55 ? 'var(--amber)' : 'var(--red)';
+  const offset = c - (score/100)*c;
+  return `<svg class="health-ring" viewBox="0 0 40 40">
+    <circle cx="20" cy="20" r="${r}" fill="none" stroke="var(--line)" stroke-width="4"/>
+    <circle cx="20" cy="20" r="${r}" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round"
+      stroke-dasharray="${c}" stroke-dashoffset="${offset}" transform="rotate(-90 20 20)"/>
+    </svg>`;
+}
+const TREND_ICON = {up:'▲', down:'▼', flat:'▬'};
+ 
+/* ================= Screen 1: Suppliers ================= */
+let quickFilter = '';
+function applyQuickFilter(f, evt){
+  quickFilter = f;
+  document.querySelectorAll('.chip').forEach(c=>c.classList.remove('active'));
+  if(f && evt && evt.target) evt.target.classList.add('active');
+  renderSuppliers();
+}
+function toggleAdvanced(){ document.getElementById('advanced-panel').classList.toggle('open'); }
+ 
+function saveCurrentSearch(){
+  const term = document.getElementById('search-input').value.trim();
+  const status = document.getElementById('status-filter').value;
+  if(!term && !status){ showToast('Type a search or pick a filter first.', 'warn'); return; }
+  const label = term || (status || 'filtered');
+  savedSearches.push({label, term, status});
+  renderSavedChips();
+  showToast('Search saved.', 'success');
+}
+function renderSavedChips(){
+  document.getElementById('saved-search-chips').innerHTML = savedSearches.map((s,i)=>
+    `<button class="chip" onclick="applySavedSearch(${i})">★ ${escapeHTML(s.label)}</button>`).join('');
+}
+function applySavedSearch(i){
+  const s = savedSearches[i];
+  document.getElementById('search-input').value = s.term;
+  document.getElementById('status-filter').value = s.status;
+  renderSuppliers();
+}
+function startVoiceSearch(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ showToast("Voice search isn't supported in this browser.", 'warn'); return; }
+  const rec = new SR();
+  rec.lang = 'en-US';
+  const btn = document.getElementById('mic-btn');
+  btn.classList.add('listening');
+  rec.onresult = (e)=>{
+    const transcript = e.results[0][0].transcript;
+    document.getElementById('search-input').value = transcript;
+    if(/overdue/i.test(transcript)) document.getElementById('status-filter').value = 'overdue';
+    renderSuppliers();
+    showToast(`Heard: "${transcript}"`, 'info');
+  };
+  rec.onerror = ()=>showToast('Voice search failed — check mic permissions.', 'warn');
+  rec.onend = ()=>btn.classList.remove('listening');
+  rec.start();
+}
+ 
+function toggleSelectAll(box){
+  const rows = document.querySelectorAll('#supplier-rows .row-check');
+  rows.forEach(r=>{ r.checked = box.checked; toggleRowSelect(r.dataset.id, box.checked); });
+  updateBulkBar();
+}
+function toggleRowSelect(id, checked){
+  if(checked) selectedIds.add(id); else selectedIds.delete(id);
+}
+function updateBulkBar(){
+  const bar = document.getElementById('bulk-bar');
+  document.getElementById('bulk-count').textContent = selectedIds.size + ' selected';
+  bar.classList.toggle('show', selectedIds.size>0);
+  document.querySelectorAll('#supplier-rows .t-row').forEach(r=>{
+    r.classList.toggle('selected-row', selectedIds.has(r.dataset.id));
+  });
+}
+function clearSelection(){
+  selectedIds.clear();
+  document.querySelectorAll('.row-check').forEach(c=>c.checked=false);
+  document.getElementById('select-all').checked=false;
+  updateBulkBar();
+}
+function bulkAction(type){
+  const names = suppliers.filter(s=>selectedIds.has(s.id)).map(s=>s.name);
+  const map = {
+    reminder:`Reminder sent to ${names.length} supplier(s).`,
+    report:`Consolidated report generated for ${names.length} supplier(s).`,
+    cert:`Certificate update requested from ${names.length} supplier(s).`,
+    batch:`Draft batch of queries created for ${names.length} supplier(s).`,
+    resolve:`${names.length} open quer${names.length===1?'y':'ies'} marked resolved.`,
+  };
+  showToast(map[type], 'success');
+  if(type==='resolve'){
+    queries.forEach(q=>{ if(selectedIds.has(q.supplierId) && q.status!=='resolved'){ q.status='resolved'; q.steps.forEach(s=>s.state='done'); checkAchievements('resolved'); }});
+    renderSuppliers();
+    updateHealthTint();
+  }
+  clearSelection();
+}
+ 
+function renderSuppliers(){
+  const wrap = document.getElementById('supplier-rows');
+  const term = document.getElementById('search-input').value.trim();
+  const statusFilter = document.getElementById('status-filter').value;
+  const advCategory = document.getElementById('adv-category').value;
+  const advPriority = document.getElementById('adv-priority').value;
+ 
+  let filtered = suppliers.filter(s=>{
+    const stats = supplierQueryStats(s.id);
+    const matchesTerm = !term || fuzzyMatch(term, s.name) || fuzzyMatch(term, s.id);
+    const matchesStatus = !statusFilter || stats.status === statusFilter;
+    const supQueries = queries.filter(q=>q.supplierId===s.id);
+    const matchesCategory = !advCategory || supQueries.some(q=>q.category===advCategory);
+    const matchesPriority = !advPriority || supQueries.some(q=>q.priority===advPriority);
+    let matchesQuick = true;
+    if(quickFilter==='overdue') matchesQuick = stats.status==='overdue';
+    if(quickFilter==='pending') matchesQuick = stats.status==='pending';
+    if(quickFilter==='priority') matchesQuick = supQueries.some(q=>q.priority!=='Standard' && q.status!=='resolved');
+    if(quickFilter==='atrisk') matchesQuick = s.healthScore<60;
+    return matchesTerm && matchesStatus && matchesCategory && matchesPriority && matchesQuick;
+  });
+ 
+  wrap.innerHTML = '';
+  if(filtered.length===0){
+    wrap.innerHTML = `<div class="no-results">No suppliers match "${escapeHTML(term)}". Try a different search or filter.</div>`;
+    updateBulkBar();
+    return;
+  }
+ 
+  filtered.forEach((s,i)=>{
+    const stats = supplierQueryStats(s.id);
+    const pillHtml = stats.status==='none' ? '<span class="pill resolved">no queries</span>' : `<span class="pill ${stats.status}">${stats.status}</span>`;
+    const row = document.createElement('div');
+    row.className='t-row'; row.dataset.id = s.id;
+    row.style.animationDelay = (i*40)+'ms';
+    row.innerHTML = `
+      <div><input type="checkbox" class="row-check" data-id="${s.id}" aria-label="Select ${escapeHTML(s.name)}" onchange="toggleRowSelect('${s.id}', this.checked); updateBulkBar();" ${selectedIds.has(s.id)?'checked':''}></div>
+      <div class="supplier-cell">
+        <div class="avatar" style="background:${s.color}">${getInitials(s.name)}${stats.hasAuditCritical ? '<span class="warn-badge" title="Audit-critical query open">!</span>' : ''}</div>
+        <div><div class="supplier-name">${escapeHTML(s.name)}</div><div class="supplier-code">${s.id} · ${escapeHTML(s.category)}</div></div>
+      </div>
+      <div class="health-cell">
+        ${healthRingSVG(s.healthScore)}
+        <div>
+          <div class="health-score">${s.healthScore} <span class="trend ${s.trend}">${TREND_ICON[s.trend]}</span></div>
+          <div class="perf-strip">${s.history.map(h=>`<div class="perf-block ${h}" title="${h}"></div>`).join('')}</div>
+        </div>
+      </div>
+      <div class="count">${stats.open}</div>
+      <div>${pillHtml}</div>
+      <div><button class="btn btn-ghost btn-sm" onclick="startQueryFor('${s.id}')">New query</button></div>
+    `;
+    wrap.appendChild(row);
+  });
+  updateBulkBar();
+}
+ 
+function startQueryFor(supId){
+  showScreen('new', document.querySelector('.rail-nav button[data-screen="new"]'));
+  document.getElementById('f-supplier').value = supId;
+  onSupplierChange();
+}
+ 
+/* ================= Screen 2: Form ================= */
+function fillSupplierSelect(){
+  document.getElementById('f-supplier').innerHTML = suppliers.map(s=>`<option value="${s.id}">${s.name} — ${s.id}</option>`).join('');
+}
+function onSupplierChange(){
+  const supId = document.getElementById('f-supplier').value;
+  const sup = suppliers.find(s=>s.id===supId);
+  if(!sup) return;
+ 
+  document.getElementById('quick-actions-block').innerHTML = `
+    <p class="eyebrow" style="margin:0 0 8px;">Suggested for ${escapeHTML(sup.name)}</p>
+    <div class="quick-actions">
+      ${QUICK_ACTIONS.map(a=>`<button type="button" class="qa-btn" onclick="useQuickAction('${escapeHTML(a.label)}')"><b>${a.label}</b><span>${a.category}</span></button>`).join('')}
+    </div>`;
+ 
+  const prev = queries.filter(q=>q.supplierId===supId).slice(0,3);
+  document.getElementById('prev-asked-list').innerHTML = prev.length
+    ? prev.map(q=>`<li>${escapeHTML(q.subject)}<div class="pa-sub">${q.id} · ${escapeHTML(q.category)} · ${q.status}</div></li>`).join('')
+    : '<li>No previous queries to this supplier yet.</li>';
+ 
+  const expiryBox = document.getElementById('expiry-warning');
+  expiryBox.innerHTML = sup.certExpiry
+    ? `<div class="warning-banner"><span>⚠</span><div><b>Certificate expiring soon</b>${escapeHTML(sup.name)}'s certificate expires ${escapeHTML(sup.certExpiry)}. Consider raising a renewal query now.</div></div>`
+    : '';
+}
+function useQuickAction(label){
+  const action = QUICK_ACTIONS.find(a=>a.label===label);
+  if(!action) return;
+  document.getElementById('f-category').value = action.category;
+  document.getElementById('f-subject').value = action.subject;
+  document.getElementById('f-message').value = action.message;
+  showToast('Template applied — review and edit before sending.', 'info');
+}
+function saveTemplate(){
+  const subject = document.getElementById('f-subject').value.trim();
+  const message = document.getElementById('f-message').value.trim();
+  if(!subject && !message){ showToast('Nothing to save yet.', 'warn'); return; }
+  templates.push({subject, message});
+  showToast('Saved to your template library.', 'success');
+}
+ 
+document.getElementById('priority-row').addEventListener('click', (e)=>{
+  const label = e.target.closest('.priority-opt');
+  if(!label) return;
+  document.querySelectorAll('.priority-opt').forEach(o=>o.classList.remove('checked'));
+  label.classList.add('checked');
+});
+ 
+function submitQuery(e){
+  e.preventDefault();
+  const submitBtn = e.submitter || e.target.querySelector('button[type="submit"]');
+  if(submitBtn){ const r = submitBtn.getBoundingClientRect(); createRipple(r.left+r.width/2, r.top+r.height/2); }
+  checkAchievements('first-of-day');
+  const supplierId = document.getElementById('f-supplier').value;
+  const category = document.getElementById('f-category').value;
+  const subject = document.getElementById('f-subject').value.trim();
+  const message = document.getElementById('f-message').value.trim();
+  const priority = document.querySelector('input[name="priority"]:checked').value;
+  const repeats = document.getElementById('repeat-switch').classList.contains('on');
+ 
+  const newQuery = {
+    id:'QRY-'+(queryCounter++), supplierId, subject, message, category, priority, status:'pending',
+    riskLevel: priority==='Audit-critical' ? 'high' : priority==='Urgent' ? 'medium' : 'low',
+    submittedAt: Date.now(), watchers:[], assignee:null, notes:[], comments:[],
+    steps:[
+      {title:'Submitted by QA', time:'Just now', desc:'Query sent to supplier QA contact.', state:'done'},
+      {title:'Acknowledged by supplier', time:'—', desc:'Waiting on supplier to confirm receipt.', state:'current'},
+      {title:'Resolved', time:'—', desc:'Closed once written confirmation is received.', state:'pending'},
+    ]
+  };
+  queries.unshift(newQuery);
+  activeQueryId = newQuery.id;
+ 
+  e.target.reset();
+  document.querySelectorAll('.priority-opt').forEach(o=>o.classList.remove('checked'));
+  document.querySelector('.priority-opt').classList.add('checked');
+  document.getElementById('repeat-switch').classList.remove('on');
+ 
+  playStamp();
+  showToast(`${newQuery.id} logged${repeats ? ' — will repeat monthly' : ''} and sent to ${suppliers.find(s=>s.id===supplierId).name}.`, 'success');
+  notifications.unshift({msg:`${newQuery.id} submitted to ${suppliers.find(s=>s.id===supplierId).name}.`, time:'Just now', type:'blue'});
+  renderNotifications();
+  renderSuppliers();
+  updateHealthTint();
+ 
+  setTimeout(()=>showScreen('status', document.querySelector('.rail-nav button[data-screen="status"]')), 550);
+ 
+  if(priority !== 'Standard'){
+    setTimeout(()=>{
+      showToast(`${suppliers.find(s=>s.id===supplierId).name} acknowledged ${newQuery.id}.`, 'info');
+      const q = queries.find(q=>q.id===newQuery.id);
+      if(q && q.steps[1]){ q.steps[1].state='done'; q.steps[1].time='Just now'; q.steps[2] && (q.steps[2].state='current'); }
+      if(activeQueryId===newQuery.id) renderQueryDetail(true);
+    }, 6000);
+  }
+}
+ 
+/* ================= Screen 3: Status ================= */
+function urgencyLevel(q){
+  if(q.status==='resolved') return 'calm';
+  const slaMs = SLA_HOURS[q.priority]*3600000;
+  const elapsed = Date.now()-q.submittedAt;
+  const ratio = elapsed/slaMs;
+  if(ratio >= 1) return 'urgent';
+  if(ratio >= 0.6) return 'warm';
+  return 'calm';
+}
+function formatCountdown(q){
+  if(q.status==='resolved') return null;
+  const slaMs = SLA_HOURS[q.priority]*3600000;
+  const remaining = q.submittedAt + slaMs - Date.now();
+  if(remaining <= 0) return 'OVERDUE';
+  const h = Math.floor(remaining/3600000);
+  const m = Math.floor((remaining%3600000)/60000);
+  return `${String(h).padStart(2,'0')}h ${String(m).padStart(2,'0')}m`;
+}
+ 
+function renderStatus(){
+  const list = document.getElementById('query-list');
+  list.innerHTML = queries.map(q=>{
+    const sup = suppliers.find(s=>s.id===q.supplierId);
+    const selected = q.id===activeQueryId ? ' selected' : '';
+    return `<div class="qlist-item${selected}"><button onclick="selectQuery('${q.id}')">
+      <span><span class="qlist-name">${escapeHTML(q.subject.length>34?q.subject.slice(0,34)+'…':q.subject)}</span><br>
+      <span class="qlist-sub">${escapeHTML(sup.name)} · ${escapeHTML(q.id)}</span></span>
+      <span class="pill ${q.status}">${q.status}</span></button></div>`;
+  }).join('');
+  renderQueryDetail();
+}
+function selectQuery(id){ activeQueryId=id; renderStatus(); }
+ 
+function renderQueryDetail(flip){
+  const q = queries.find(q=>q.id===activeQueryId) || queries[0];
+  const sup = suppliers.find(s=>s.id===q.supplierId);
+  const detail = document.getElementById('query-detail');
+  const urgency = urgencyLevel(q);
+  const countdown = formatCountdown(q);
+ 
+  detail.innerHTML = `
+    ${q.priority==='Audit-critical' ? '<div class="empty-flag">⬤ audit-critical — response required</div>' : ''}
+    <div class="query-card${flip?' flipping':''}" data-urgency="${urgency}">
+      <div class="query-card-inner">
+        <div class="query-card-head">
+          <div>
+            <div class="qid">${escapeHTML(q.id)} · ${escapeHTML(sup.name)} (${escapeHTML(sup.id)})</div>
+            <div class="qsubject">${escapeHTML(q.subject)}</div>
+            <div class="qmeta">${escapeHTML(q.category)} · Priority: ${escapeHTML(q.priority)}</div>
+          </div>
+          <span class="pill ${escapeHTML(q.status)}">${escapeHTML(q.status)}</span>
+        </div>
+ 
+        ${q.message ? `<div class="qmessage">${renderMentions(q.message)}</div>` : ''}
+ 
+        ${countdown ? `<div class="countdown-row">
+          <div><div class="countdown-time">${countdown}</div><div class="countdown-label">time to SLA deadline</div></div>
+          <span class="risk-chip ${q.riskLevel}">${q.riskLevel} production risk</span>
+        </div>` : ''}
+ 
+        <div class="timeline">
+          ${q.steps.map((st,i)=>`<div class="t-step ${escapeHTML(st.state)}${st.state==='current'&&urgency==='urgent'?' breathe':''}" style="animation-delay:${i*90}ms">
+            <div class="t-title">${escapeHTML(st.title)}</div>
+            <div class="t-time">${escapeHTML(st.time)}</div>
+            <div class="t-desc">${escapeHTML(st.desc)}</div>
+          </div>`).join('')}
+        </div>
+ 
+        <div class="collab-block">
+          <div class="collab-row">
+            <label for="assignee-sel">Assigned to</label>
+            <select id="assignee-sel" onchange="setAssignee('${q.id}', this.value)">
+              <option value="">Unassigned</option>
+              ${teamMembers.map(m=>`<option value="${m}" ${q.assignee===m?'selected':''}>${m}</option>`).join('')}
+            </select>
+            <button class="watch-btn ${q.watchers.includes('A. Rao')?'watching':''}" onclick="toggleWatch('${q.id}')">${q.watchers.includes('A. Rao')?'👁 Watching':'👁 Watch'}</button>
+            <button class="btn btn-ghost btn-sm" onclick="shareQuery('${q.id}')">Share link</button>
+            ${q.status!=='resolved' ? `<button class="btn btn-ghost btn-sm" onclick="resolveQuery('${q.id}')">Mark resolved</button>` : ''}
+          </div>
+ 
+          <p class="eyebrow" style="margin:14px 0 6px;">Discussion</p>
+          <div class="thread-list">
+            ${q.comments.length ? q.comments.map(c=>`<div class="thread-item"><b>${escapeHTML(c.author)}</b> ${renderMentions(c.text)}<div class="thread-time">${escapeHTML(c.time)}</div></div>`).join('') : '<div class="thread-item">No comments yet — start the discussion below.</div>'}
+          </div>
+          <div class="thread-input-row">
+            <input type="text" id="comment-input" placeholder="Add a comment — use @name to mention a teammate" onkeydown="if(event.key==='Enter'){addComment('${q.id}')}">
+            <button class="btn btn-primary btn-sm" onclick="addComment('${q.id}')">Post</button>
+          </div>
+ 
+          <p class="eyebrow" style="margin:14px 0 6px;">Internal note (QA team only)</p>
+          <div class="thread-input-row">
+            <input type="text" id="note-input" placeholder="Add an internal note" onkeydown="if(event.key==='Enter'){addNote('${q.id}')}">
+            <button class="btn btn-ghost btn-sm" onclick="addNote('${q.id}')">Add</button>
+          </div>
+          ${q.notes.length ? `<div class="thread-list" style="margin-top:10px;">${q.notes.map(n=>`<div class="thread-item"><b>${escapeHTML(n.author)}</b> ${escapeHTML(n.text)}<div class="thread-time">${escapeHTML(n.time)}</div></div>`).join('')}</div>` : ''}
+        </div>
+      </div>
+    </div>
+  `;
+}
+function setAssignee(id, val){
+  const q = queries.find(q=>q.id===id); if(!q) return;
+  q.assignee = val || null;
+  showToast(val ? `Assigned to ${val}.` : 'Unassigned.', 'info');
+}
+function toggleWatch(id){
+  const q = queries.find(q=>q.id===id); if(!q) return;
+  const me='A. Rao';
+  if(q.watchers.includes(me)) q.watchers = q.watchers.filter(w=>w!==me);
+  else q.watchers.push(me);
+  renderQueryDetail();
+}
+function shareQuery(id){
+  const url = `https://trace.sunridgefoods.internal/query/${id}`;
+  if(navigator.clipboard){ navigator.clipboard.writeText(url).catch(()=>{}); }
+  showToast('Shareable link copied to clipboard.', 'success');
+}
+function resolveQuery(id){
+  const q = queries.find(q=>q.id===id); if(!q) return;
+  q.status='resolved';
+  q.steps.forEach(s=>s.state='done');
+  q.steps[q.steps.length-1].time = 'Just now';
+  renderStatus();
+  const card = document.querySelector('.query-card');
+  if(card){ card.classList.add('resolve-sweep'); setTimeout(()=>card.classList.remove('resolve-sweep'), 950); }
+  renderSuppliers();
+  updateHealthTint();
+  fireConfetti();
+  showToast(`${id} marked resolved.`, 'success');
+  checkAchievements('resolved');
+}
+function addComment(id){
+  const input = document.getElementById('comment-input');
+  const text = input.value.trim(); if(!text) return;
+  const q = queries.find(q=>q.id===id);
+  q.comments.push({author:'A. Rao', text, time:'Just now'});
+  input.value='';
+  renderQueryDetail();
+}
+function addNote(id){
+  const input = document.getElementById('note-input');
+  const text = input.value.trim(); if(!text) return;
+  const q = queries.find(q=>q.id===id);
+  q.notes.push({author:'A. Rao', text, time:'Just now'});
+  input.value='';
+  renderQueryDetail();
+}
+ 
+setInterval(()=>{ if(document.getElementById('screen-status').classList.contains('active')) renderQueryDetail(); }, 60000);
+setInterval(()=>{
+  if(document.getElementById('screen-status').classList.contains('active')){
+    showToast('Checked for supplier updates — nothing new.', 'info');
+  }
+}, 30000);
+ 
+/* ================= Screen 4: Analytics ================= */
+function renderAnalytics(){
+  const total = queries.length;
+  const resolved = queries.filter(q=>q.status==='resolved').length;
+  const auditCritical = queries.filter(q=>q.priority==='Audit-critical' && q.status!=='resolved').length;
+  const avgResponseHrs = 14.5;
+ 
+  document.getElementById('kpi-grid').innerHTML = `
+    <div class="kpi-card"><div class="kpi-label">Avg. response time</div><div class="kpi-value">${avgResponseHrs}h</div><div class="kpi-sub">across all suppliers</div></div>
+    <div class="kpi-card"><div class="kpi-label">Total queries</div><div class="kpi-value">${total}</div><div class="kpi-sub">this quarter</div></div>
+    <div class="kpi-card"><div class="kpi-label">Resolution rate</div><div class="kpi-value">${total?Math.round(resolved/total*100):0}%</div><div class="kpi-sub">${resolved} of ${total} closed</div></div>
+    <div class="kpi-card"><div class="kpi-label">Open audit-critical</div><div class="kpi-value" style="color:${auditCritical?'var(--red)':'var(--green)'}">${auditCritical}</div><div class="kpi-sub">needs response</div></div>
+  `;
+ 
+  const months = ['Mar','Apr','May','Jun','Jul','Aug'];
+  const volumes = [9,12,7,14,11,16];
+  const maxVol = Math.max(...volumes);
+  document.getElementById('volume-chart').innerHTML = months.map((m,i)=>`
+    <div class="bar-col"><div class="bar-fill" style="height:${(volumes[i]/maxVol*100)}px"></div><div class="bar-label">${m}</div></div>
+  `).join('');
+ 
+  const categories = {};
+  queries.forEach(q=>{ categories[q.category] = (categories[q.category]||0)+1; });
+  const maxCat = Math.max(...Object.values(categories), 1);
+  document.getElementById('category-chart').innerHTML = Object.entries(categories).map(([cat,count])=>`
+    <div class="cat-bar-row"><div class="cat-bar-label">${escapeHTML(cat)}</div>
+    <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${(count/maxCat*100)}%"></div></div>
+    <div class="cat-bar-count">${count}</div></div>
+  `).join('');
+ 
+  const ranked = [...suppliers].sort((a,b)=>b.healthScore-a.healthScore);
+  document.getElementById('rank-body').innerHTML = ranked.map((s,i)=>`
+    <tr><td>${i+1}</td><td>${escapeHTML(s.name)}</td><td>${s.healthScore}</td><td class="trend ${s.trend}">${TREND_ICON[s.trend]}</td></tr>
+  `).join('');
+ 
+  const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  const counts = [4,6,3,7,5,1,0];
+  const maxDay = Math.max(...counts,1);
+  document.getElementById('heatmap-row').innerHTML = counts.map(c=>{
+    const alpha = 0.18 + (c/maxDay)*0.75;
+    return `<div class="heat-cell" style="background:rgba(193,68,14,${alpha})">${c}</div>`;
+  }).join('');
+  document.getElementById('heatmap-days').innerHTML = days.map(d=>`<div class="heat-day">${d}</div>`).join('');
+}
+ 
+/* ================= Init ================= */
+fillSupplierSelect();
+renderSuppliers();
+renderStatus();
+renderNotifications();
+renderSavedChips();
+positionIndicator(document.querySelector('.rail-nav button.active'));
+updateAmbientTime();
+createFloatShapes();
+updateHealthTint();
+if(!navigator.onLine) document.getElementById('offline-banner').classList.add('show');
+setInterval(updateAmbientTime, 10*60*1000);
+</script>
+ 
+</body>
+</html>
+ 
